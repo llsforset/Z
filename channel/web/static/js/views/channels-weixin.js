@@ -193,6 +193,18 @@ function stopWeixinQrPoll() {
 // channel may still be fetching it, or restarting after an expired attempt.
 const WEIXIN_QR_PENDING_MAX_TRIES = 15;
 
+// Step 2 of the add flow: the user picked a session mode and pressed the
+// confirm button — only now is the QR code fetched and shown.
+function beginWeixinQrAfterMode() {
+    const panel = document.getElementById('weixin-qr-panel');
+    if (!panel) return;
+    panel.style.display = '';
+    panel.innerHTML = `<p class="text-sm text-slate-500 dark:text-slate-400 mb-4">${t('weixin_scan_loading')}</p>`;
+    const row = document.getElementById('weixin-qr-start-row');
+    if (row) row.style.display = 'none';
+    startWeixinQrLogin();
+}
+
 function startWeixinQrLogin(iid, pendingTries) {
     stopWeixinQrPoll();
     pendingTries = pendingTries || 0;

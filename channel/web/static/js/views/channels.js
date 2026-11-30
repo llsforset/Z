@@ -597,6 +597,8 @@ function onAddChannelSelect(chName) {
 
     if (chName === 'weixin') {
         actions.classList.add('hidden');
+        // Two-step flow: the session-mode choice is confirmed BEFORE the QR
+        // code is fetched, so what the account will join is decided up front.
         fieldsContainer.innerHTML = `
             <div class="mb-4">
                 <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">${t('weixin_session_mode_label')}</label>
@@ -613,10 +615,12 @@ function onAddChannelSelect(chName) {
                     </label>
                 </div>
             </div>
-            <div id="weixin-qr-panel" class="flex flex-col items-center py-4">
-                <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">${t('weixin_scan_loading')}</p>
-            </div>`;
-        startWeixinQrLogin();
+            <div class="flex justify-center mb-2" id="weixin-qr-start-row">
+                <button onclick="beginWeixinQrAfterMode()"
+                    class="px-4 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium
+                           cursor-pointer transition-colors duration-150">${t('weixin_session_mode_next')}</button>
+            </div>
+            <div id="weixin-qr-panel" class="flex flex-col items-center py-4" style="display:none"></div>`;
         return;
     }
 
