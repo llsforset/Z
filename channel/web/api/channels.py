@@ -67,6 +67,42 @@ def _weixin_history_text(content) -> str:
     return ""
 
 
+def _weixin_session_candidates(limit: int = 8) -> list:
+    """Recent real weixin conversations a new account could join.
+
+    Scheduler-internal sessions are excluded; the earliest roster account's
+    conversation (the default "join" target) is flagged ``is_main``.
+    """
+    try:
+        from agent.memory.conversation_store import get_conversation_store
+        result = get_conversation_store().list_sessions(channel_type="weixin",
+                                                        page=1, page_size=limit * 2)
+    except Exception as e:
+        logger.warning(f"[WebChannel] session candidates read failed: {e}")
+        return []
+    main = _resolve_main_weixin_session()
+    out = []
+    for s in result.get("sessions", []):
+        sid = str(s.get("session_id") or "")
+        if not sid or sid.startswith("scheduler_"):
+            continue
+        out.append({
+            "session_id": sid,
+            "title": str(s.get("title") or ""),
+            "msg_count": s.get("msg_count", 0),
+            "last_active": s.get("last_active", 0),
+            "is_main": sid == main,
+        })
+        if len(out) >= limit:
+            break
+    # The main conversation must always be offered, even if it fell off the
+    # recent list (e.g. the roster account was idle longer than the others).
+    if main and not any(c["session_id"] == main for c in out):
+        out.insert(0, {"session_id": main, "title": "", "msg_count": 0,
+                       "last_active": 0, "is_main": True})
+    return out
+
+
 def _weixin_recent_history_preview(session_id: str, limit: int = 4) -> list:
     """A few recent human-visible chat lines from ``session_id`` for the UI.
 
@@ -109,20 +145,32 @@ def _weixin_recent_history_preview(session_id: str, limit: int = 4) -> list:
 
 class WeixinSharedSessionHandler:
     """GET /api/weixin/shared-session → the conversation a "join" account
-    would attach to, plus a short recent-history preview for the add dialog."""
+    would attach to, plus a short recent-history preview for the add dialog.
+
+    ``?session_id=`` previews a specific conversation instead of the default
+    one; the response always carries the full ``sessions`` candidate list so
+    the dialog can offer a picker."""
 
     def GET(self):
         _require_auth()
         web.header('Content-Type', 'application/json; charset=utf-8')
-        session_id = _resolve_main_weixin_session()
-        if not session_id:
-            return json.dumps({"status": "empty", "session_id": "", "history": []},
-                              ensure_ascii=False)
-        return json.dumps({
-            "status": "success",
+        requested = ""
+        try:
+            requested = str(web.input().get("session_id") or "").strip()
+        except Exception:
+            requested = ""
+        if requested and len(requested) > 200:
+            requested = ""
+        main = _resolve_main_weixin_session()
+        session_id = requested or main
+        payload = {
+            "status": "success" if session_id else "empty",
             "session_id": session_id,
-            "history": _weixin_recent_history_preview(session_id),
-        }, ensure_ascii=False)
+            "main_session_id": main,
+            "sessions": _weixin_session_candidates(),
+            "history": _weixin_recent_history_preview(session_id) if session_id else [],
+        }
+        return json.dumps(payload, ensure_ascii=False)
 
 
 class ChannelsHandler:
@@ -755,11 +803,16 @@ class ChannelsHandler:
         """Translate the UI's session_mode choice into a record field value.
 
         Returns None when the request carries no choice (leave the record
-        untouched), the main conversation id for "join", or "" for "new"
-        (explicitly isolated).
+        untouched), the conversation id to join for "join" — the explicitly
+        picked one when the dialog offers a session picker, else the main
+        account's conversation — or "" for "new" (explicitly isolated).
         """
-        mode = str((updates or {}).get("session_mode") or "").strip().lower()
+        updates = updates or {}
+        mode = str(updates.get("session_mode") or "").strip().lower()
         if mode == "join":
+            explicit = " ".join(str(updates.get("session_id") or "").split())[:160]
+            if explicit:
+                return explicit
             return _resolve_main_weixin_session(exclude_instance_id)
         if mode == "new":
             return ""

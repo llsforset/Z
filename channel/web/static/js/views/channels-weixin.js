@@ -30,8 +30,9 @@ function isWeixinInstanceCard(iid) {
     return !!iid && iid !== 'weixin';
 }
 
-// Preview of the conversation a "join" account would attach to: its session
-// id plus a few recent visible chat lines. Cleared when "new" is picked.
+// Preview of the conversation a "join" account would attach to: a picker
+// over recent weixin conversations plus a few recent visible chat lines of
+// the selected one. Cleared when "new" is picked.
 function weixinRefreshSharedPreview() {
     const box = document.getElementById('weixin-shared-preview');
     if (!box) return;
@@ -40,15 +41,60 @@ function weixinRefreshSharedPreview() {
     box.innerHTML = `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_loading')}</p>`;
     fetch('/api/weixin/shared-session')
         .then(r => r.json())
+        .then(d => weixinRenderSharedBox(box, d))
+        .catch(() => { if (box) box.innerHTML = ''; });
+}
+
+function weixinRenderSharedBox(box, d) {
+    if (!box) return;
+    if (!d || d.status !== 'success') {
+        box.innerHTML = `<p class="text-xs text-amber-500">${t('weixin_shared_preview_none')}</p>`;
+        return;
+    }
+    const options = (d.sessions || []).map(s => {
+        const sel = s.session_id === d.session_id ? ' selected' : '';
+        return `<option value="${escapeHtml(s.session_id)}"${sel}>${escapeHtml(weixinSessionOptionLabel(s))}</option>`;
+    }).join('');
+    box.innerHTML = `
+        <div class="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3">
+            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">${t('weixin_shared_preview_title')}</label>
+            <select id="weixin-join-session-id" onchange="weixinPreviewPickedSession()"
+                    class="w-full text-xs rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-800 px-2 py-1.5 mb-2 cursor-pointer">
+                ${options}
+            </select>
+            <div id="weixin-shared-history" class="space-y-1"></div>
+        </div>`;
+    weixinPreviewPickedSession();
+}
+
+function weixinSessionOptionLabel(s) {
+    const sid = String(s.session_id || '');
+    const shortSid = sid.length > 18 ? sid.slice(0, 18) + '…' : sid;
+    const parts = [];
+    if (s.is_main) parts.push('★ ' + t('weixin_shared_preview_main'));
+    if (s.title) parts.push(s.title);
+    parts.push(shortSid);
+    if (s.msg_count) parts.push(String(t('weixin_shared_preview_msgs')).replace('%n', s.msg_count));
+    return parts.join(' · ');
+}
+
+function weixinPreviewPickedSession() {
+    const picker = document.getElementById('weixin-join-session-id');
+    const box = document.getElementById('weixin-shared-history');
+    if (!picker || !box) return;
+    const sid = picker.value;
+    if (!sid) { box.innerHTML = ''; return; }
+    box.innerHTML = `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_loading')}</p>`;
+    fetch('/api/weixin/shared-session?session_id=' + encodeURIComponent(sid))
+        .then(r => r.json())
         .then(d => {
             if (!box) return;
-            if (!d || d.status !== 'success' || !d.session_id) {
-                box.innerHTML = `<p class="text-xs text-amber-500">${t('weixin_shared_preview_none')}</p>`;
+            const history = (d && d.history) || [];
+            if (!history.length) {
+                box.innerHTML = `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_empty')}</p>`;
                 return;
             }
-            const sid = String(d.session_id);
-            const shortSid = sid.length > 30 ? sid.slice(0, 30) + '…' : sid;
-            const items = (d.history || []).map(h => {
+            box.innerHTML = history.map(h => {
                 const who = h.role === 'user' ? t('weixin_shared_preview_user') : t('weixin_shared_preview_bot');
                 const text = String(h.text || '').replace(/\s+/g, ' ').trim();
                 return `<div class="flex gap-2 text-xs text-slate-600 dark:text-slate-300">
@@ -56,14 +102,6 @@ function weixinRefreshSharedPreview() {
                             <span class="truncate">${escapeHtml(text)}</span>
                         </div>`;
             }).join('');
-            box.innerHTML = `
-                <div class="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3">
-                    <p class="text-xs text-slate-500 dark:text-slate-400">
-                        <span class="font-medium">${t('weixin_shared_preview_title')}</span>
-                        <span class="font-mono ml-1" title="${escapeHtml(sid)}">${escapeHtml(shortSid)}</span>
-                    </p>
-                    <div class="mt-2 space-y-1">${items || `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_empty')}</p>`}</div>
-                </div>`;
         })
         .catch(() => { if (box) box.innerHTML = ''; });
 }
@@ -358,11 +396,16 @@ function pollWeixinQrStatus() {
 }
 
 function connectWeixinAfterQr() {
-    // The add dialog's session-mode choice (join the main conversation vs an
-    // isolated one) rides along to the connect call, which persists it on the
-    // instance record. Absent (e.g. legacy single-instance page) = untouched.
+    // The add dialog's session-mode choice (join vs isolated) rides along to
+    // the connect call, which persists it on the instance record. When a
+    // specific conversation was picked in the "join" picker, its id goes too;
+    // absent both (e.g. legacy single-instance page) = untouched.
     const modeInput = document.querySelector('input[name="weixin-session-mode"]:checked');
     const config = modeInput ? { session_mode: modeInput.value } : {};
+    if (config.session_mode === 'join') {
+        const picker = document.getElementById('weixin-join-session-id');
+        if (picker && picker.value) config.session_id = picker.value;
+    }
     fetch('/api/channels', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
