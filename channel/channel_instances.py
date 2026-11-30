@@ -174,6 +174,14 @@ class ChannelInstance:
     # Opt-in namespace stays enabled after clearing the directory. Existing
     # conversations keep their old ids until an administrator opts in.
     session_namespace: bool = False
+    # Session alias for multi-account shared conversations (e.g. two weixin
+    # logins in one process). When set, every inbound message on this instance
+    # joins the conversation with this id (typically the primary account's
+    # owner user_id) instead of starting its own per-user session: the agent
+    # sees one continuous history. Replies still go to the actual sender and
+    # no history is back-filled to the other account — only the server-side
+    # session key is merged.
+    shared_session_id: str = ""
 
 
 def _normalize_type(channel_type: str) -> str:
@@ -270,6 +278,7 @@ def _explicit_instances(raw_list: list) -> List[ChannelInstance]:
                 legacy=False,
                 project_dir=str(raw.get("project_dir") or ""),
                 session_namespace=bool(raw.get("session_namespace", False)),
+                shared_session_id=str(raw.get("shared_session_id") or "").strip(),
             )
         )
     return out
@@ -683,6 +692,7 @@ def upsert_instance(
         legacy=False,
         project_dir=str(result_record.get("project_dir") or ""),
         session_namespace=bool(result_record.get("session_namespace", False)),
+        shared_session_id=str(result_record.get("shared_session_id") or "").strip(),
     )
 
 

@@ -234,6 +234,10 @@ class WeixinChannel(ChatChannel):
         self._current_qr_url = ""
         # Why the last QR login attempt ended without a login, for status reports.
         self._login_error = ""
+        # This login's owner user id (the WeChat account that scanned the QR).
+        # Captured at startup so the scheduler broadcast can address copies to
+        # each account's owner in multi-instance setups.
+        self._owner_user_id = ""
 
         conf()["single_chat_prefix"] = [""]
 
@@ -297,6 +301,10 @@ class WeixinChannel(ChatChannel):
         self.api = WeixinApi(base_url=base_url, token=token, cdn_base_url=cdn_base_url)
         self._hold_login(token)
         self.login_status = self.LOGIN_STATUS_OK
+
+        # Reload once so a just-finished QR login lands in the file, then
+        # remember who owns this login (per-instance credentials carry user_id).
+        self._owner_user_id = _load_credentials(self._credentials_path).get("user_id", "")
 
         logger.info(f"[Weixin] 微信通道已启动，凭证保存在 {self._credentials_path}，"
                      f"如需重新扫码登录请删除该文件后重启")

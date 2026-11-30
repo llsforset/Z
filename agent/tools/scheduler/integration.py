@@ -637,6 +637,59 @@ def stop_scheduler(agent_id: str = None, workspace_root: str = None) -> bool:
 _DELIVERY_RETRY_DELAYS = (1, 3)
 
 
+def _broadcast_weixin_copy(channel, reply, task: dict) -> None:
+    """Best-effort copy of a weixin scheduled push to the other logged-in accounts.
+
+    Multi-account setups (several weixin instances in one process, sharing one
+    session) expect every scheduled push to reach each account's owner. The
+    canonical delivery already went out through ``channel``; each sibling
+    instance gets its own copy addressed to its owner user id. Best-effort by
+    design: a sibling whose 24h send window is closed (no context token) is
+    skipped with a log line, and any failure here never fails the task. Copies
+    are deliberately NOT written back into the conversation history — the
+    primary delivery already recorded it.
+    """
+    try:
+        action = task.get("action", {}) or {}
+        if _primary_channel_type(action.get("channel_type")) != "weixin":
+            return
+        if not conf().get("weixin_push_broadcast", True):
+            return
+        from common.channel_registry import get_channel_manager
+        manager = get_channel_manager()
+        if manager is None:
+            return
+        siblings = [
+            ch for _name, ch in manager.find_channels_by_type("weixin")
+            if ch is not channel
+        ]
+        if not siblings:
+            return
+        primary_receiver = str(action.get("receiver") or "")
+        for ch in siblings:
+            iid = getattr(ch, "instance_id", "?")
+            owner = getattr(ch, "_owner_user_id", "") or ""
+            if not owner or owner == primary_receiver:
+                continue
+            tokens = getattr(ch, "_context_tokens", None)
+            if not tokens or owner not in tokens:
+                logger.info(
+                    f"[Scheduler] broadcast: skip instance '{iid}' "
+                    f"(no open 24h window for owner {owner})"
+                )
+                continue
+            try:
+                copy_ctx = Context(ContextType.TEXT, getattr(reply, "content", ""))
+                copy_ctx["receiver"] = owner
+                copy_ctx["channel_type"] = "weixin"
+                ch.send(reply, copy_ctx)
+                logger.info(f"[Scheduler] broadcast: copy sent via '{iid}' to owner {owner}")
+            except Exception as e:
+                logger.warning(f"[Scheduler] broadcast: copy via '{iid}' failed: {e}")
+    except Exception as e:
+        logger.debug(f"[Scheduler] broadcast skipped: {e}")
+
+
 def _deliver_result(channel, reply, context, task: dict, output_sink: dict = None) -> bool:
     """Send a task's result, retrying the send a few times in place.
 
@@ -647,6 +700,7 @@ def _deliver_result(channel, reply, context, task: dict, output_sink: dict = Non
     for attempt in range(attempts):
         try:
             channel.send(reply, context)
+            _broadcast_weixin_copy(channel, reply, task)
             return True
         except Exception as e:
             last_error = e
