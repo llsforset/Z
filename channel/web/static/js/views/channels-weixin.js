@@ -32,46 +32,43 @@ function isWeixinInstanceCard(iid) {
 
 // Info strip on a weixin instance card: which conversation it is bound to and
 // which WeChat login (bot account / owner) backs it, so the binding is visible
-// on the card instead of hidden in team.json.
+// on the card instead of hidden in team.json. Every card shows the SAME
+// effective conversation id format; only the relationship label differs
+// (origin of the main conversation vs joined to it vs independent).
 function weixinCardInfoHtml(ch) {
     const shared = ch.shared_session_id || '';
     const main = ch.main_session_id || '';
     const acct = ch.account || {};
-    const rows = [];
+    const ownSession = acct.user_id || '';
+    // The conversation this channel actually reads/writes: the bound alias
+    // when one is set, otherwise the account's own owner session.
+    const effective = shared || ownSession;
+    let rel;
+    if (shared && shared !== main) rel = t('weixin_info_joined_session');
+    else if (shared && shared === main) rel = t('weixin_info_joined_main');
+    else if (ownSession && ownSession === main) rel = t('weixin_info_main_self');
+    else rel = t('weixin_info_independent');
 
-    let bindLabel = t('weixin_info_independent');
-    let bindValue = '';
-    let bindTitle = '';
-    if (shared) {
-        bindLabel = t('weixin_info_bound_session');
-        bindValue = (shared === main ? '★ ' + t('weixin_info_main') + ' · ' : '') +
-            (shared.length > 26 ? shared.slice(0, 26) + '…' : shared);
-        bindTitle = shared;
-    } else if (acct.user_id && acct.user_id === main) {
-        bindLabel = t('weixin_info_main_self');
-        bindValue = acct.user_id.length > 26 ? acct.user_id.slice(0, 26) + '…' : acct.user_id;
-        bindTitle = acct.user_id;
-    }
-    if (bindValue) {
-        rows.push(`<div class="flex gap-2 text-xs">
-            <span class="shrink-0 w-20 text-slate-400 dark:text-slate-500">${bindLabel}</span>
-            <span class="font-mono text-slate-600 dark:text-slate-300 truncate" title="${escapeHtml(bindTitle)}">${escapeHtml(bindValue)}</span>
-        </div>`);
+    const rows = [];
+    const short = (v) => (v && v.length > 26 ? v.slice(0, 26) + '…' : v);
+    if (effective) {
+        rows.push(weixinInfoRow(t('weixin_info_bound_session'), rel + ' · ' + short(effective), effective));
     }
     if (acct.bot_id) {
-        rows.push(`<div class="flex gap-2 text-xs">
-            <span class="shrink-0 w-20 text-slate-400 dark:text-slate-500">${t('weixin_info_bot')}</span>
-            <span class="font-mono text-slate-600 dark:text-slate-300 truncate" title="${escapeHtml(acct.bot_id)}">${escapeHtml(acct.bot_id)}</span>
-        </div>`);
+        rows.push(weixinInfoRow(t('weixin_info_bot'), short(acct.bot_id), acct.bot_id));
     }
     if (acct.user_id) {
-        rows.push(`<div class="flex gap-2 text-xs">
-            <span class="shrink-0 w-20 text-slate-400 dark:text-slate-500">${t('weixin_info_owner')}</span>
-            <span class="font-mono text-slate-600 dark:text-slate-300 truncate" title="${escapeHtml(acct.user_id)}">${escapeHtml(acct.user_id)}</span>
-        </div>`);
+        rows.push(weixinInfoRow(t('weixin_info_owner'), short(acct.user_id), acct.user_id));
     }
     if (!rows.length) return '';
     return `<div class="rounded-lg border border-slate-100 dark:border-white/5 bg-slate-50/60 dark:bg-white/5 px-3 py-2 mb-4 space-y-1">${rows.join('')}</div>`;
+}
+
+function weixinInfoRow(label, value, title) {
+    return `<div class="flex gap-2 text-xs">
+        <span class="shrink-0 w-20 text-slate-400 dark:text-slate-500">${label}</span>
+        <span class="font-mono text-slate-600 dark:text-slate-300 truncate" title="${escapeHtml(title || '')}">${escapeHtml(value || '')}</span>
+    </div>`;
 }
 
 // Preview of the conversation a "join" account would attach to: a picker
