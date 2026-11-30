@@ -117,9 +117,12 @@ class Channel(object):
             if not context.get("_instance_session_scoped"):
                 context["session_id"] = scoped_session_id(inst.instance_id, context["session_id"])
                 context["_instance_session_scoped"] = True
-        elif inst and inst.shared_session_id and context.get("session_id"):
-            if not context.get("_shared_session_applied"):
-                context["session_id"] = inst.shared_session_id
+        elif inst and context.get("session_id"):
+            # Per-instance alias wins over the global default so a specific
+            # account can still be pointed elsewhere.
+            shared = inst.shared_session_id or conf().get("weixin_shared_session_id", "")
+            if shared and not context.get("_shared_session_applied"):
+                context["session_id"] = shared
                 context["_shared_session_applied"] = True
         if inst:
             context["instance_id"] = inst.instance_id
