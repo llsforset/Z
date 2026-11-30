@@ -27,6 +27,104 @@ from common.log import logger
 from config import conf, get_data_root, get_weixin_credentials_path
 
 
+def _resolve_main_weixin_session(exclude_instance_id: str = "") -> str:
+    """The conversation id a new weixin account joins in "shared session" mode.
+
+    The earliest weixin instance in the roster is the canonical account:
+    weixin sessions are keyed by the account owner, so its owner user_id *is*
+    the shared conversation. A running channel carries the id in memory; an
+    idle one falls back to its per-instance credentials file.
+    """
+    from channel.channel_instances import cached_channel_instances
+    from channel.weixin.weixin_channel import _load_credentials
+
+    instances = [i for i in cached_channel_instances(conf())
+                 if i.channel_type == "weixin" and i.instance_id != (exclude_instance_id or "")]
+    mgr = _live_channel_manager()
+    for inst in instances:
+        ch = mgr.get_channel(inst.instance_id) if mgr is not None else None
+        owner = getattr(ch, "_owner_user_id", "") if ch is not None else ""
+        if not owner:
+            try:
+                owner = _load_credentials(
+                    get_weixin_credentials_path(inst.instance_id)
+                ).get("user_id", "")
+            except Exception:
+                owner = ""
+        if owner:
+            return owner
+    return ""
+
+
+def _weixin_history_text(content) -> str:
+    """Concatenate the human-readable text blocks of one message's content."""
+    if isinstance(content, list):
+        parts = [b.get("text", "") for b in content
+                 if isinstance(b, dict) and b.get("type") == "text"]
+        return "\n".join(p for p in parts if p)
+    if isinstance(content, dict):
+        return content.get("text", "") or ""
+    return ""
+
+
+def _weixin_recent_history_preview(session_id: str, limit: int = 4) -> list:
+    """A few recent human-visible chat lines from ``session_id`` for the UI.
+
+    Tool plumbing (tool_use/tool_result blocks) and scheduler-internal
+    "[SCHEDULED]" prompts are skipped: the preview should show what the
+    conversation actually looked like to the person reading it.
+    """
+    if not session_id:
+        return []
+    try:
+        from agent.memory.conversation_store import get_conversation_store
+        msgs = get_conversation_store().load_messages(session_id, max_turns=30)
+    except Exception as e:
+        logger.warning(f"[WebChannel] shared-session preview read failed: {e}")
+        return []
+    out = []
+    for msg in reversed(msgs):
+        role = msg.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        content = msg.get("content")
+        if isinstance(content, str):
+            try:
+                content = json.loads(content)
+            except ValueError:
+                text = content
+            else:
+                text = _weixin_history_text(content)
+        else:
+            text = _weixin_history_text(content)
+        text = (text or "").strip()
+        if not text or text.startswith("[SCHEDULED]"):
+            continue
+        out.append({"role": role, "text": text[:120]})
+        if len(out) >= limit:
+            break
+    out.reverse()
+    return out
+
+
+class WeixinSharedSessionHandler:
+    """GET /api/weixin/shared-session → the conversation a "join" account
+    would attach to, plus a short recent-history preview for the add dialog."""
+
+    def GET(self):
+        _require_auth()
+        web.header('Content-Type', 'application/json; charset=utf-8')
+        session_id = _resolve_main_weixin_session()
+        if not session_id:
+            return json.dumps({"status": "empty", "session_id": "", "history": []},
+                              ensure_ascii=False)
+        return json.dumps({
+            "status": "success",
+            "session_id": session_id,
+            "history": _weixin_recent_history_preview(session_id),
+        }, ensure_ascii=False)
+
+
 class ChannelsHandler:
     """API for managing external channel configurations (feishu, dingtalk, etc)."""
 
@@ -653,35 +751,6 @@ class ChannelsHandler:
             creds[key] = value
         return creds
 
-    def _resolve_main_weixin_session(self, exclude_instance_id: str = "") -> str:
-        """The conversation id a new weixin account joins in "shared session" mode.
-
-        The earliest weixin instance in the roster is the canonical account:
-        weixin sessions are keyed by the account owner, so its owner user_id
-        *is* the shared conversation. A running channel carries the id in
-        memory; an idle one falls back to its per-instance credentials file.
-        """
-        from channel.channel_instances import cached_channel_instances
-        from config import get_weixin_credentials_path
-        from channel.weixin.weixin_channel import _load_credentials
-
-        instances = [i for i in cached_channel_instances(conf())
-                     if i.channel_type == "weixin" and i.instance_id != (exclude_instance_id or "")]
-        mgr = self._channel_mgr()
-        for inst in instances:
-            ch = mgr.get_channel(inst.instance_id) if mgr is not None else None
-            owner = getattr(ch, "_owner_user_id", "") if ch is not None else ""
-            if not owner:
-                try:
-                    owner = _load_credentials(
-                        get_weixin_credentials_path(inst.instance_id)
-                    ).get("user_id", "")
-                except Exception:
-                    owner = ""
-            if owner:
-                return owner
-        return ""
-
     def _weixin_session_mode_override(self, updates: dict, exclude_instance_id: str = ""):
         """Translate the UI's session_mode choice into a record field value.
 
@@ -691,7 +760,7 @@ class ChannelsHandler:
         """
         mode = str((updates or {}).get("session_mode") or "").strip().lower()
         if mode == "join":
-            return self._resolve_main_weixin_session(exclude_instance_id)
+            return _resolve_main_weixin_session(exclude_instance_id)
         if mode == "new":
             return ""
         return None

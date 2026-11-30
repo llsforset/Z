@@ -599,28 +599,33 @@ function onAddChannelSelect(chName) {
         actions.classList.add('hidden');
         // Two-step flow: the session-mode choice is confirmed BEFORE the QR
         // code is fetched, so what the account will join is decided up front.
+        // "Join" additionally previews the conversation it would attach to.
         fieldsContainer.innerHTML = `
             <div class="mb-4">
                 <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">${t('weixin_session_mode_label')}</label>
                 <div class="space-y-2 text-sm">
                     <label class="flex items-center gap-2 cursor-pointer">
                         <input type="radio" name="weixin-session-mode" value="join" checked
+                               onchange="weixinRefreshSharedPreview()"
                                class="w-4 h-4 accent-primary-500 cursor-pointer">
                         <span>${t('weixin_session_mode_join')}</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer">
                         <input type="radio" name="weixin-session-mode" value="new"
+                               onchange="weixinRefreshSharedPreview()"
                                class="w-4 h-4 accent-primary-500 cursor-pointer">
                         <span>${t('weixin_session_mode_new')}</span>
                     </label>
                 </div>
             </div>
+            <div id="weixin-shared-preview" class="mb-4"></div>
             <div class="flex justify-center mb-2" id="weixin-qr-start-row">
                 <button onclick="beginWeixinQrAfterMode()"
                     class="px-4 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium
                            cursor-pointer transition-colors duration-150">${t('weixin_session_mode_next')}</button>
             </div>
             <div id="weixin-qr-panel" class="flex flex-col items-center py-4" style="display:none"></div>`;
+        weixinRefreshSharedPreview();
         return;
     }
 

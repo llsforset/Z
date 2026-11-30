@@ -23,6 +23,7 @@ from channel.web.api.auth import (  # noqa: F401
 )
 from channel.web.api.channels import (  # noqa: F401
     ChannelsHandler, FeishuRegisterHandler, WeixinQrHandler,
+    WeixinSharedSessionHandler,
 )
 from channel.web.api.chat import (  # noqa: F401
     CancelHandler, MessageHandler, PollHandler, StreamHandler,
@@ -166,6 +167,7 @@ URLS = (
     '/api/models', 'ModelsHandler',
     '/api/channels', 'ChannelsHandler',
     '/api/weixin/qrlogin', 'WeixinQrHandler',
+    '/api/weixin/shared-session', 'WeixinSharedSessionHandler',
     '/api/feishu/register', 'FeishuRegisterHandler',
     '/api/tools', 'ToolsHandler',
     *PHONE_URLS,

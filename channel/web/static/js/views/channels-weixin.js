@@ -30,6 +30,44 @@ function isWeixinInstanceCard(iid) {
     return !!iid && iid !== 'weixin';
 }
 
+// Preview of the conversation a "join" account would attach to: its session
+// id plus a few recent visible chat lines. Cleared when "new" is picked.
+function weixinRefreshSharedPreview() {
+    const box = document.getElementById('weixin-shared-preview');
+    if (!box) return;
+    const checked = document.querySelector('input[name="weixin-session-mode"]:checked');
+    if (!checked || checked.value !== 'join') { box.innerHTML = ''; return; }
+    box.innerHTML = `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_loading')}</p>`;
+    fetch('/api/weixin/shared-session')
+        .then(r => r.json())
+        .then(d => {
+            if (!box) return;
+            if (!d || d.status !== 'success' || !d.session_id) {
+                box.innerHTML = `<p class="text-xs text-amber-500">${t('weixin_shared_preview_none')}</p>`;
+                return;
+            }
+            const sid = String(d.session_id);
+            const shortSid = sid.length > 30 ? sid.slice(0, 30) + '…' : sid;
+            const items = (d.history || []).map(h => {
+                const who = h.role === 'user' ? t('weixin_shared_preview_user') : t('weixin_shared_preview_bot');
+                const text = String(h.text || '').replace(/\s+/g, ' ').trim();
+                return `<div class="flex gap-2 text-xs text-slate-600 dark:text-slate-300">
+                            <span class="shrink-0 font-medium text-slate-400 dark:text-slate-500">${who}:</span>
+                            <span class="truncate">${escapeHtml(text)}</span>
+                        </div>`;
+            }).join('');
+            box.innerHTML = `
+                <div class="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3">
+                    <p class="text-xs text-slate-500 dark:text-slate-400">
+                        <span class="font-medium">${t('weixin_shared_preview_title')}</span>
+                        <span class="font-mono ml-1" title="${escapeHtml(sid)}">${escapeHtml(shortSid)}</span>
+                    </p>
+                    <div class="mt-2 space-y-1">${items || `<p class="text-xs text-slate-400 dark:text-slate-500">${t('weixin_shared_preview_empty')}</p>`}</div>
+                </div>`;
+        })
+        .catch(() => { if (box) box.innerHTML = ''; });
+}
+
 // Instance cards get their own QR panel. The legacy card and the "add channel"
 // flow keep the single `weixin-qr-panel`, which the standalone poll
 // (pollWeixinQrStatus) looks up by that fixed id — so those paths are untouched.
