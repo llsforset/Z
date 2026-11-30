@@ -96,6 +96,7 @@ function renderActiveChannels() {
         // An instance card (multi-Agent feishu) shows the bound agent inline and
         // uses the instance id as its subtitle instead of the bare type name.
         const isInstance = isMultiInstanceType(ch.name) && !!ch.instance_id;
+        const weixinInstanceCard = ch.name === 'weixin' && isInstance;
         // The directory lives on a channel_instances record, which only
         // multi-instance types have (a per-type card maps to the one named after it).
         const projectEditable = multiInstanceTypes.indexOf(ch.name) !== -1 && (!channelsMultiAgent || !!ch.instance_id);
@@ -109,7 +110,7 @@ function renderActiveChannels() {
         }
 
         card.innerHTML = `
-            <div class="flex items-center gap-4${hasFields || weixinWaiting || isFeishu || isWecomBot || multiAgentMode() ? ' mb-5' : ''}">
+            <div class="flex items-center gap-4${hasFields || weixinWaiting || isFeishu || isWecomBot || weixinInstanceCard || multiAgentMode() ? ' mb-5' : ''}">
                 <div class="w-10 h-10 rounded-xl bg-${ch.color}-50 dark:bg-${ch.color}-900/20 flex items-center justify-center flex-shrink-0">
                     <i class="fas ${ch.icon} text-${ch.color}-500 text-base"></i>
                 </div>
@@ -143,6 +144,7 @@ function renderActiveChannels() {
                     </button>
                 </div>
             </div>
+            ${weixinInstanceCard ? weixinCardInfoHtml(ch) : ''}
             ${multiAgentMode() ? `<div class="channel-agent-bind">
                 <span class="text-xs text-slate-500 whitespace-nowrap" title="${escapeHtml(t('channel_bound_agent_hint'))}">${escapeHtml(t('channel_bound_agent'))}</span>
                 <div id="ch-members-${iid}" class="cfg-dropdown cfg-dropdown-avatar cfg-dropdown-sm cfg-dropdown-multi" tabindex="0" style="width: 200px;">

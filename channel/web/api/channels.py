@@ -442,8 +442,28 @@ class ChannelsHandler:
                 status = cls._get_weixin_login_status(inst.instance_id)
                 if status != "unknown":
                     card["login_status"] = status
+                # What the card is bound to and which login backs it, so the
+                # console shows the binding instead of hiding it in team.json.
+                card["shared_session_id"] = inst.shared_session_id or ""
+                card["main_session_id"] = _resolve_main_weixin_session()
+                card["account"] = cls._weixin_account_info(inst.instance_id)
             out.append(card)
         return out
+
+    @classmethod
+    def _weixin_account_info(cls, instance_id: str) -> dict:
+        """Basics of the WeChat login backing an instance, for the console card."""
+        from channel.weixin.weixin_channel import _load_credentials
+
+        try:
+            creds = _load_credentials(get_weixin_credentials_path(instance_id))
+        except Exception:
+            creds = {}
+        return {
+            "bot_id": creds.get("bot_id", ""),
+            "user_id": creds.get("user_id", ""),
+            "base_url": creds.get("base_url", ""),
+        }
 
     def GET(self):
         _require_auth()
