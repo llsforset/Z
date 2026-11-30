@@ -304,7 +304,28 @@ class WeixinChannel(ChatChannel):
 
         # Reload once so a just-finished QR login lands in the file, then
         # remember who owns this login (per-instance credentials carry user_id).
-        self._owner_user_id = _load_credentials(self._credentials_path).get("user_id", "")
+        creds = _load_credentials(self._credentials_path)
+        self._owner_user_id = creds.get("user_id", "")
+
+        # A login whose token came from the roster record (console "connect"
+        # flow) may never have written bot_id / user_id into this instance's
+        # file — the scan flow saves the identity to the default file instead.
+        # Heal once: same token means the same account, so adopting the
+        # identity fields restores the broadcast owner and the console's
+        # account info, and persists them for future restarts.
+        if not self._owner_user_id:
+            default_creds = _load_credentials(get_weixin_credentials_path())
+            if (default_creds.get("user_id") and default_creds.get("token") == token):
+                self._owner_user_id = default_creds["user_id"]
+                creds.setdefault("bot_id", default_creds.get("bot_id", ""))
+                creds["user_id"] = default_creds["user_id"]
+                if default_creds.get("base_url") and not creds.get("base_url"):
+                    creds["base_url"] = default_creds["base_url"]
+                _save_credentials(self._credentials_path, creds)
+                logger.info(
+                    f"[Weixin] instance '{instance_id}' adopted its account identity "
+                    f"from the default credentials file"
+                )
 
         logger.info(f"[Weixin] 微信通道已启动，凭证保存在 {self._credentials_path}，"
                      f"如需重新扫码登录请删除该文件后重启")
