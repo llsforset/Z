@@ -653,6 +653,49 @@ class ChannelsHandler:
             creds[key] = value
         return creds
 
+    def _resolve_main_weixin_session(self, exclude_instance_id: str = "") -> str:
+        """The conversation id a new weixin account joins in "shared session" mode.
+
+        The earliest weixin instance in the roster is the canonical account:
+        weixin sessions are keyed by the account owner, so its owner user_id
+        *is* the shared conversation. A running channel carries the id in
+        memory; an idle one falls back to its per-instance credentials file.
+        """
+        from channel.channel_instances import cached_channel_instances
+        from config import get_weixin_credentials_path
+        from channel.weixin.weixin_channel import _load_credentials
+
+        instances = [i for i in cached_channel_instances(conf())
+                     if i.channel_type == "weixin" and i.instance_id != (exclude_instance_id or "")]
+        mgr = self._channel_mgr()
+        for inst in instances:
+            ch = mgr.get_channel(inst.instance_id) if mgr is not None else None
+            owner = getattr(ch, "_owner_user_id", "") if ch is not None else ""
+            if not owner:
+                try:
+                    owner = _load_credentials(
+                        get_weixin_credentials_path(inst.instance_id)
+                    ).get("user_id", "")
+                except Exception:
+                    owner = ""
+            if owner:
+                return owner
+        return ""
+
+    def _weixin_session_mode_override(self, updates: dict, exclude_instance_id: str = ""):
+        """Translate the UI's session_mode choice into a record field value.
+
+        Returns None when the request carries no choice (leave the record
+        untouched), the main conversation id for "join", or "" for "new"
+        (explicitly isolated).
+        """
+        mode = str((updates or {}).get("session_mode") or "").strip().lower()
+        if mode == "join":
+            return self._resolve_main_weixin_session(exclude_instance_id)
+        if mode == "new":
+            return ""
+        return None
+
     def _handle_instance_connect(self, channel_name: str, instance_id: str, updates: dict):
         """Create (empty id) or reconnect a channel instance, stored in team.json."""
         from channel.channel_instances import upsert_instance
@@ -673,11 +716,20 @@ class ChannelsHandler:
                 # created (a different account) does not inherit this one's
                 # token from the global config.
                 conf()["weixin_token"] = ""
+        shared_session_id = None
+        if channel_name == "weixin":
+            shared_session_id = self._weixin_session_mode_override(updates, instance_id)
+            if shared_session_id == "" and str((updates or {}).get("session_mode") or "") == "join":
+                logger.warning(
+                    "[WebChannel] session_mode=join requested but no existing weixin "
+                    "login was found; starting with an isolated session instead"
+                )
         inst = upsert_instance(
             conf(),
             channel_type=channel_name,
             instance_id=instance_id,
             credentials=creds,
+            shared_session_id=shared_session_id,
         )
 
         downloading = False
@@ -719,11 +771,15 @@ class ChannelsHandler:
             return json.dumps({"status": "error", "message": "instance_id is required"})
         before = get_instance(conf(), instance_id)
         creds = self._clean_credentials(channel_name, updates)
+        shared_session_id = None
+        if channel_name == "weixin":
+            shared_session_id = self._weixin_session_mode_override(updates, instance_id)
         inst = upsert_instance(
             conf(),
             channel_type=channel_name,
             instance_id=instance_id,
             credentials=creds,
+            shared_session_id=shared_session_id,
         )
         # Only restart when a credential actually changed, so re-saving an
         # unchanged form does not tear down a live connection.

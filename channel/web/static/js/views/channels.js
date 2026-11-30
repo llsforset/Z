@@ -598,6 +598,21 @@ function onAddChannelSelect(chName) {
     if (chName === 'weixin') {
         actions.classList.add('hidden');
         fieldsContainer.innerHTML = `
+            <div class="mb-4">
+                <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">${t('weixin_session_mode_label')}</label>
+                <div class="space-y-2 text-sm">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="weixin-session-mode" value="join" checked
+                               class="w-4 h-4 accent-primary-500 cursor-pointer">
+                        <span>${t('weixin_session_mode_join')}</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="weixin-session-mode" value="new"
+                               class="w-4 h-4 accent-primary-500 cursor-pointer">
+                        <span>${t('weixin_session_mode_new')}</span>
+                    </label>
+                </div>
+            </div>
             <div id="weixin-qr-panel" class="flex flex-col items-center py-4">
                 <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">${t('weixin_scan_loading')}</p>
             </div>`;

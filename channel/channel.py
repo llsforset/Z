@@ -104,9 +104,10 @@ class Channel(object):
 
         Namespacing is opt-in, persistent, and idempotent. Old transcripts are
         retained under their original ids rather than reassigned to another bot.
-        ``shared_session_id`` is the complementary opt-in: several accounts of
-        the same channel type join one conversation by aliasing their session
-        onto the configured id (no namespacing, no history back-fill).
+        ``shared_session_id`` is the complementary opt-in (set from the console
+        when an account is added): several accounts of the same channel type
+        join one conversation by aliasing their session onto the configured id
+        (no namespacing, no history back-fill).
         """
         from channel.channel_instances import cached_channel_instances, scoped_session_id
         iid = context.get("instance_id") or getattr(self, "instance_id", "")
@@ -117,12 +118,9 @@ class Channel(object):
             if not context.get("_instance_session_scoped"):
                 context["session_id"] = scoped_session_id(inst.instance_id, context["session_id"])
                 context["_instance_session_scoped"] = True
-        elif inst and context.get("session_id"):
-            # Per-instance alias wins over the global default so a specific
-            # account can still be pointed elsewhere.
-            shared = inst.shared_session_id or conf().get("weixin_shared_session_id", "")
-            if shared and not context.get("_shared_session_applied"):
-                context["session_id"] = shared
+        elif inst and inst.shared_session_id and context.get("session_id"):
+            if not context.get("_shared_session_applied"):
+                context["session_id"] = inst.shared_session_id
                 context["_shared_session_applied"] = True
         if inst:
             context["instance_id"] = inst.instance_id

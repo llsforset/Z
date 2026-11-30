@@ -583,6 +583,7 @@ def upsert_instance(
     peers: Optional[list] = None,
     name: Optional[str] = None,
     project_dir: Optional[str] = None,
+    shared_session_id: Optional[str] = None,
 ) -> ChannelInstance:
     """Create or update one channel instance record and persist it.
 
@@ -646,6 +647,12 @@ def upsert_instance(
                 record["peers"] = cleaned_peers
             else:
                 record.pop("peers", None)
+        if shared_session_id is not None:
+            normalized_shared = str(shared_session_id).strip()
+            if normalized_shared:
+                record["shared_session_id"] = normalized_shared
+            else:
+                record.pop("shared_session_id", None)
         updated = True
         result_record = record
         break
@@ -664,6 +671,8 @@ def upsert_instance(
             "name": seeded_name,
             "credentials": incoming_creds,
         }
+        if shared_session_id is not None and str(shared_session_id).strip():
+            result_record["shared_session_id"] = str(shared_session_id).strip()
         cleaned = _clean_members(members, result_record["agent_id"])
         if cleaned:
             result_record["members"] = cleaned

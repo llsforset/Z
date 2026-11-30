@@ -308,10 +308,15 @@ function pollWeixinQrStatus() {
 }
 
 function connectWeixinAfterQr() {
+    // The add dialog's session-mode choice (join the main conversation vs an
+    // isolated one) rides along to the connect call, which persists it on the
+    // instance record. Absent (e.g. legacy single-instance page) = untouched.
+    const modeInput = document.querySelector('input[name="weixin-session-mode"]:checked');
+    const config = modeInput ? { session_mode: modeInput.value } : {};
     fetch('/api/channels', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'connect', channel: 'weixin', config: {} })
+        body: JSON.stringify({ action: 'connect', channel: 'weixin', config: config })
     })
     .then(r => r.json())
     .then(data => {
